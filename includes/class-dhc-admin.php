@@ -43,7 +43,7 @@ class DHC_Admin {
         require_once __DIR__ . '/class-dhc-ai-access.php';
         $result = DHC_AI_Access::resume();
         if ( is_wp_error( $result ) ) wp_die( esc_html( $result->get_error_message() ) );
-        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub&tab=ai-discovery' ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub-connection&tab=ai-discovery' ) );
         exit;
     }
 
@@ -53,7 +53,7 @@ class DHC_Admin {
         require_once __DIR__ . '/class-dhc-ai-access.php';
         $result = DHC_AI_Access::disable();
         if ( is_wp_error( $result ) ) wp_die( esc_html( $result->get_error_message() ) );
-        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub&tab=ai-discovery' ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub-connection&tab=ai-discovery' ) );
         exit;
     }
 
