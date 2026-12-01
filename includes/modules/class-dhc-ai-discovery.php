@@ -12,9 +12,12 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+require_once dirname( __DIR__ ) . '/class-dhc-ai-access.php';
+
 class DHC_AI_Discovery {
 
     private static $instance = null;
+    private $local_render_only = false;
 
     const SETTINGS_OPTION       = 'dhc_ai_discovery_llms_settings';
     const SETTINGS_VERSION      = 2;
@@ -112,6 +115,12 @@ class DHC_AI_Discovery {
      * Returns array of written file paths or WP_Error on failure.
      */
     public function regenerate_static_files( $profile = null ) {
+        return DHC_AI_Access::with_lock( function() use ( $profile ) { return $this->regenerate_owned_files( $profile ); } );
+    }
+
+    private function regenerate_owned_files( $profile = null ) {
+        $allowed = DHC_AI_Access::can_write();
+        if ( is_wp_error( $allowed ) ) return $allowed;
         $written = array();
         if ( ! $profile ) {
             $profile = get_option( 'dhc_business_profile', array() );
@@ -127,16 +136,8 @@ class DHC_AI_Discovery {
             ABSPATH . 'llms-full.txt' => $rendered['full'],
         );
 
-        $failed = array();
-        foreach ( $files as $path => $content ) {
-            $ok = @file_put_contents( $path, $content );
-            if ( $ok !== false ) {
-                $written[] = $path;
-                @chmod( $path, 0644 );
-            } else {
-                $failed[] = $path;
-            }
-        }
+        $written = DHC_AI_Access::write_files( $files );
+        if ( is_wp_error( $written ) ) return $written;
 
         // Ensure nginx/Apache serves the physical .txt files as UTF-8.
         // Without this, servers that don't add a charset header will render
@@ -151,13 +152,6 @@ class DHC_AI_Discovery {
             if ( $next !== $current ) @file_put_contents( $htaccess, $next );
         }
 
-        if ( ! empty( $failed ) ) {
-            return new WP_Error(
-                'write_failed',
-                'Could not write every AI Discovery file. Check WP-root write permissions.',
-                array( 'written' => $written, 'failed' => $failed )
-            );
-        }
         return $written;
     }
 
@@ -254,6 +248,13 @@ class DHC_AI_Discovery {
     }
 
     public function save_editor_settings( $input, $source = 'admin' ) {
+        $result = DHC_AI_Access::prepare_edit( function() use ( $input, $source ) { return $this->save_editor_settings_owned( $input, $source ); } );
+        return is_wp_error( $result ) ? array( 'files' => $result ) : $result;
+    }
+
+    private function save_editor_settings_owned( $input, $source = 'admin' ) {
+        $allowed = DHC_AI_Access::can_write();
+        if ( is_wp_error( $allowed ) ) return array( 'files' => $allowed );
         $settings = $this->sanitize_editor_settings( $input );
         update_option( self::SETTINGS_OPTION, $settings, false );
         // The versioned editor is authoritative now. The legacy option is
@@ -272,6 +273,13 @@ class DHC_AI_Discovery {
     }
 
     public function reset_editor_settings( $source = 'admin' ) {
+        $result = DHC_AI_Access::prepare_edit( function() use ( $source ) { return $this->reset_editor_settings_owned( $source ); } );
+        return is_wp_error( $result ) ? array( 'files' => $result ) : $result;
+    }
+
+    private function reset_editor_settings_owned( $source = 'admin' ) {
+        $allowed = DHC_AI_Access::can_write();
+        if ( is_wp_error( $allowed ) ) return array( 'files' => $allowed );
         $settings = $this->sanitize_editor_settings( array( 'mode' => 'auto', 'links' => array() ) );
         update_option( self::SETTINGS_OPTION, $settings, false );
         delete_option( 'dhc_llms_txt_raw' );
@@ -283,6 +291,12 @@ class DHC_AI_Discovery {
         update_option( self::VALIDATION_OPTION, $validation, false );
         $this->log_activity( 'AI Discovery editor reset to auto (' . sanitize_key( $source ) . ')' );
         return array( 'settings' => $settings, 'rendered' => $rendered, 'validation' => $validation, 'files' => $result );
+    }
+
+    public function render_local_files() {
+        $this->local_render_only = true;
+        try { return $this->render_files(); }
+        finally { $this->local_render_only = false; }
     }
 
     public function render_files( $profile = null, $settings = null ) {
@@ -325,6 +339,7 @@ class DHC_AI_Discovery {
         $uri = strtolower( trim( $path, '/' ) );
         if ( $uri !== 'llms.txt' && $uri !== 'llms-full.txt' ) return;
 
+        if ( ! DHC_AI_Access::can_serve( $uri ) ) return;
         $is_full = ( $uri === 'llms-full.txt' );
 
         $profile = get_option( 'dhc_business_profile', array() );
@@ -384,6 +399,7 @@ class DHC_AI_Discovery {
             }
         }
 
+        if ( ! DHC_AI_Access::can_serve( $is_llms_full ? 'llms-full.txt' : 'llms.txt' ) ) return;
         $profile = get_option( 'dhc_business_profile', array() );
         // Fall back to a site-metadata-derived profile so /llms.txt is
         // always a valid, useful response even before the user has filled
@@ -613,6 +629,7 @@ class DHC_AI_Discovery {
             return $result;
         }
 
+        if ( $this->local_render_only ) return array( 'ok' => false, 'status' => 0, 'noindex' => false, 'message' => 'Live check not requested.' );
         $response = wp_remote_head( $url, array( 'timeout' => 8, 'redirection' => 3, 'user-agent' => 'DsquaredHubConnector/' . DHC_VERSION . ' (llms-link-validator)' ) );
         if ( is_wp_error( $response ) ) {
             $result = array( 'ok' => false, 'status' => 0, 'noindex' => false, 'message' => $response->get_error_message() );
@@ -859,6 +876,7 @@ class DHC_AI_Discovery {
     /* ─── AI Schema Injection ─── */
 
     public function inject_ai_schema() {
+        if ( ! DHC_AI_Access::enabled() ) return;
         $profile = get_option( 'dhc_business_profile', array() );
         if ( empty( $profile ) ) return;
 
@@ -1229,6 +1247,7 @@ class DHC_AI_Discovery {
     /* ─── .well-known/ai-plugin.json ─── */
 
     public function serve_ai_plugin_json() {
+        if ( ! DHC_AI_Access::enabled() || DHC_AI_Access::elementor_detected() || file_exists( ABSPATH . '.well-known/ai-plugin.json' ) ) return;
         $uri = trim( $_SERVER['REQUEST_URI'], '/' );
         if ( $uri !== '.well-known/ai-plugin.json' ) return;
 
@@ -1260,6 +1279,7 @@ class DHC_AI_Discovery {
     /* ─── Robots.txt Entries ─── */
 
     public function add_robots_entries( $output, $public ) {
+        if ( ! DHC_AI_Access::enabled() || DHC_AI_Access::elementor_detected() ) return $output;
         // Remove the marker-bounded v1.21+ block. For the legacy unbounded
         // block, remove it only when the Yoast boundary is present; never eat
         // unrelated robots rules merely because another plugin changed order.
@@ -1282,6 +1302,14 @@ class DHC_AI_Discovery {
     /* ─── REST Routes ─── */
 
     public function register_routes() {
+        register_rest_route( 'dsquared-hub/v1', '/ai-access', array(
+            'methods' => 'GET', 'callback' => function() { return new WP_REST_Response( DHC_AI_Access::report(), 200 ); },
+            'permission_callback' => array( $this, 'check_api_key' ),
+        ) );
+        register_rest_route( 'dsquared-hub/v1', '/ai-access/publish', array(
+            'methods' => 'POST', 'callback' => array( $this, 'rest_publish_reviewed_llms' ),
+            'permission_callback' => array( $this, 'check_api_key' ),
+        ) );
         register_rest_route( 'dsquared-hub/v1', '/ai-discovery/profile', array(
             'methods'  => 'POST',
             'callback' => array( $this, 'save_profile' ),
@@ -1335,6 +1363,50 @@ class DHC_AI_Discovery {
             return new WP_Error( 'dhc_ai_discovery_unavailable', 'AI Discovery is not available on the current subscription.', array( 'status' => 403 ) );
         }
         return true;
+    }
+
+    public function rest_publish_reviewed_llms( $request ) {
+        $data = $request->get_json_params();
+        $operation = $data['operation_id'] ?? '';
+        $expected = $data['expected_revision'] ?? '';
+        $restore = ( $data['restore_previous'] ?? false ) === true;
+        $content = $data['content'] ?? '';
+        if ( ! is_string( $operation ) || ! preg_match( '/^[a-zA-Z0-9-]{16,80}$/', $operation ) || ! is_string( $expected ) || ! preg_match( '/^[a-f0-9]{64}$/', $expected ) || ( ! $restore && ( ! is_string( $content ) || strlen( $content ) > DHC_AI_Access::LIMIT || strlen( trim( $content ) ) < 20 ) ) ) {
+            return new WP_Error( 'ai_access_input', 'A reviewed revision, operation ID, and meaningful content are required.', array( 'status' => 400 ) );
+        }
+        $fingerprint = hash( 'sha256', wp_json_encode( array( $content, $restore, $expected ) ) );
+        return DHC_AI_Access::with_lock( function() use ( $data, $operation, $expected, $restore, $content, $fingerprint ) {
+            $state = DHC_AI_Access::state();
+            $last = $state['last_operation'] ?? array();
+            if ( ( $last['id'] ?? '' ) === $operation ) {
+                if ( ( $last['fingerprint'] ?? '' ) !== $fingerprint ) return new WP_Error( 'ai_access_operation_conflict', 'This operation ID was used for another request.', array( 'status' => 409 ) );
+                return new WP_REST_Response( array( 'success' => true, 'acceptedByWordPress' => true, 'replayed' => true, 'report' => DHC_AI_Access::report() ), 200 );
+            }
+            if ( ! hash_equals( DHC_AI_Access::revision(), $expected ) ) return new WP_Error( 'ai_access_revision_conflict', 'The configuration or file owner changed. Review again.', array( 'status' => 409 ) );
+            $allowed = DHC_AI_Access::can_write();
+            if ( is_wp_error( $allowed ) ) return $allowed;
+            $settings = $this->get_editor_settings();
+            if ( $restore ) {
+                $previous = $state['previous'] ?? array();
+                if ( empty( $previous['files']['llms.txt'] ) || empty( $previous['files']['llms-full.txt'] ) || empty( $previous['settings'] ) ) return new WP_Error( 'ai_access_previous_missing', 'No prior D2 version is available.', array( 'status' => 409 ) );
+                $files = array( ABSPATH . 'llms.txt' => $previous['files']['llms.txt'], ABSPATH . 'llms-full.txt' => $previous['files']['llms-full.txt'] );
+                $settings = $previous['settings'];
+            } else {
+                $rendered = $this->render_files();
+                $content = $this->normalize_generated_text( $this->sanitize_manual_content( $content ), true );
+                $files = array( ABSPATH . 'llms.txt' => $content, ABSPATH . 'llms-full.txt' => $rendered['full'] );
+                $settings['mode'] = 'manual';
+                $settings['custom_content'] = $content;
+            }
+            $result = DHC_AI_Access::write_files( $files );
+            if ( is_wp_error( $result ) ) return $result;
+            update_option( self::SETTINGS_OPTION, $settings, false );
+            delete_option( 'dhc_llms_txt_raw' );
+            $state = DHC_AI_Access::state();
+            $state['last_operation'] = array( 'id' => $operation, 'fingerprint' => $fingerprint, 'at' => gmdate( 'c' ), 'action' => $restore ? 'restore' : 'publish' );
+            update_option( DHC_AI_Access::STATE, $state, false );
+            return new WP_REST_Response( array( 'success' => true, 'acceptedByWordPress' => true, 'report' => DHC_AI_Access::report() ), 200 );
+        } );
     }
 
     public function rest_get_llms( $request ) {
@@ -1413,6 +1485,13 @@ class DHC_AI_Discovery {
     }
 
     public function save_profile( $request ) {
+        $result = DHC_AI_Access::prepare_edit( function() use ( $request ) { return $this->save_profile_owned( $request ); } );
+        return $result;
+    }
+
+    private function save_profile_owned( $request ) {
+        $allowed = DHC_AI_Access::can_write();
+        if ( is_wp_error( $allowed ) ) return $allowed;
         $data = $request->get_json_params();
 
         $allowed_fields = array(
@@ -1441,7 +1520,8 @@ class DHC_AI_Discovery {
         // The dynamic handlers below stay as a fallback for hosts that
         // do route .txt to PHP.
         $static_result = $this->regenerate_static_files( $profile );
-        $static_files = is_wp_error( $static_result ) ? array() : $static_result;
+        if ( is_wp_error( $static_result ) ) return $static_result;
+        $static_files = $static_result;
         if ( is_wp_error( $static_result ) ) {
             $this->log_activity( 'Static file write failed: ' . $static_result->get_error_message() );
         } else {

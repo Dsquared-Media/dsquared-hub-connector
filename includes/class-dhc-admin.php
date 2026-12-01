@@ -16,6 +16,8 @@ class DHC_Admin {
      * Initialize admin hooks
      */
     public static function init() {
+        add_action( 'admin_post_dhc_resume_ai_access', array( __CLASS__, 'resume_ai_access' ) );
+        add_action( 'admin_post_dhc_disable_ai_access', array( __CLASS__, 'disable_ai_access' ) );
         add_action( 'admin_menu', array( __CLASS__, 'add_menu_page' ) );
         add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
         // Suppress third-party plugin notices on our admin pages — they
@@ -32,6 +34,27 @@ class DHC_Admin {
         add_action( 'wp_ajax_dhc_reset_ai_discovery', array( __CLASS__, 'ajax_reset_ai_discovery' ) );
         add_action( 'wp_ajax_dhc_submit_indexnow_all', array( __CLASS__, 'ajax_submit_indexnow_all' ) );
         add_action( 'wp_ajax_dhc_scrape_website', array( __CLASS__, 'ajax_scrape_website' ) );
+    }
+
+    public static function resume_ai_access() {
+        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Unauthorized', '', array( 'response' => 403 ) );
+        check_admin_referer( 'dhc_resume_ai_access' );
+        if ( ! DHC_API_Key::is_module_available( 'ai_discovery' ) ) wp_die( 'AI Discovery entitlement is unavailable.' );
+        require_once __DIR__ . '/class-dhc-ai-access.php';
+        $result = DHC_AI_Access::resume();
+        if ( is_wp_error( $result ) ) wp_die( esc_html( $result->get_error_message() ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub&tab=ai-discovery' ) );
+        exit;
+    }
+
+    public static function disable_ai_access() {
+        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Unauthorized', '', array( 'response' => 403 ) );
+        check_admin_referer( 'dhc_disable_ai_access' );
+        require_once __DIR__ . '/class-dhc-ai-access.php';
+        $result = DHC_AI_Access::disable();
+        if ( is_wp_error( $result ) ) wp_die( esc_html( $result->get_error_message() ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=dsquared-hub&tab=ai-discovery' ) );
+        exit;
     }
 
     /**
@@ -444,6 +467,31 @@ class DHC_Admin {
 
             <!-- AI Discovery Tab -->
             <div class="dhc-tab-content" id="tab-ai-discovery">
+                <?php require_once __DIR__ . '/class-dhc-ai-access.php'; $ai_access = DHC_AI_Access::report(); ?>
+                <div class="dhc-card">
+                    <div class="dhc-card-header"><h2>AI Access</h2><p class="dhc-card-desc">Manage reviewed content in the Hub. Local status does not prove public output is working.</p></div>
+                    <div class="dhc-card-body">
+                        <p><?php echo $ai_access['disabled'] ? 'D2 public AI Discovery output is disabled.' : 'D2 public AI Discovery output is enabled.'; ?></p>
+                        <?php foreach ( $ai_access['capabilities'] as $capability ) : ?>
+                            <p><strong><?php echo esc_html( $capability['capability'] ); ?></strong>: <?php echo esc_html( $capability['provider'] ); ?> — <?php echo esc_html( str_replace( '_', ' ', $capability['state'] ) ); ?></p>
+                        <?php endforeach; ?>
+                        <p><a href="https://hub.dsquaredmedia.net/#ai-visibility">Open AI Visibility in the Hub</a></p>
+                        <p>Disabling stops D2 AI Discovery output and removes only unchanged D2-owned static LLM files. Other plugins remain active. Hosting and CDN caches may need purging.</p>
+                        <form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+                            <input type="hidden" name="action" value="dhc_disable_ai_access">
+                            <?php wp_nonce_field( 'dhc_disable_ai_access' ); ?>
+                            <button type="submit" class="dhc-btn dhc-btn-outline" <?php disabled( $ai_access['disabled'] ); ?>>Disable D2 AI Discovery</button>
+                        </form>
+                        <?php if ( $ai_access['disabled'] ) : ?>
+                            <form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+                                <input type="hidden" name="action" value="dhc_resume_ai_access">
+                                <?php wp_nonce_field( 'dhc_resume_ai_access' ); ?>
+                                <button type="submit" class="dhc-btn dhc-btn-outline">Resume retained D2 files</button>
+                                <p>Resuming requires both endpoints to remain free. Existing external files are preserved.</p>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                </div>
                 <div class="dhc-card">
                     <div class="dhc-card-header">
                         <h2><?php esc_html_e( 'Business Profile for AI Discovery', 'dsquared-hub-connector' ); ?></h2>
@@ -802,12 +850,17 @@ class DHC_Admin {
             wp_send_json_error( esc_html__( 'AI Discovery is not available on the current subscription.', 'dsquared-hub-connector' ) );
         }
 
+        require_once __DIR__ . '/class-dhc-ai-access.php';
+        $allowed = DHC_AI_Access::can_write();
+        if ( is_wp_error( $allowed ) ) wp_send_json_error( $allowed->get_error_message() );
         $profile = self::ai_profile_from_request();
-        update_option( 'dhc_ai_business_profile', $profile );
-        update_option( 'dhc_business_profile', $profile );
         $settings = json_decode( wp_unslash( $_POST['settings'] ?? '{}' ), true );
-        $ai = DHC_AI_Discovery::init();
-        $saved = $ai->save_editor_settings( is_array( $settings ) ? $settings : array(), 'admin' );
+        $saved = DHC_AI_Access::prepare_edit( function() use ( $profile, $settings ) {
+            update_option( 'dhc_ai_business_profile', $profile );
+            update_option( 'dhc_business_profile', $profile );
+            return DHC_AI_Discovery::init()->save_editor_settings( is_array( $settings ) ? $settings : array(), 'admin' );
+        } );
+        if ( is_wp_error( $saved ) ) wp_send_json_error( $saved->get_error_message() );
         if ( is_wp_error( $saved['files'] ) ) wp_send_json_error( $saved['files']->get_error_message() );
 
         if ( class_exists( 'DHC_Event_Logger' ) ) {

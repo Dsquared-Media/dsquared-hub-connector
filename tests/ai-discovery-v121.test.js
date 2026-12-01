@@ -17,6 +17,7 @@ test('robots output contains only complete user-agent groups and replaces the le
     define('ABSPATH', '/tmp/');
     function add_action() {}
     function add_filter() {}
+    function get_option($name, $default = false) { return $default; }
     require ${JSON.stringify(modulePath)};
     $d = new DHC_AI_Discovery();
     $legacy = "Allow: /existing-public-file.txt\\n\\n# Dsquared Hub Connector — AI Discovery\\nAllow: /llms.txt\\nAllow: /llms-full.txt\\nAllow: /.well-known/ai-plugin.json\\n# START YOAST BLOCK\\nUser-agent: *\\nDisallow: /private/\\n\\nUser-agent: GPTBot\\nDisallow: /private-ai/\\n";
