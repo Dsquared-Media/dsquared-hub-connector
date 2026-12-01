@@ -22,6 +22,7 @@ class DHC_AI_Access {
 
     private static function hash_file( $name ) {
         $path = ABSPATH . $name;
+        clearstatcache( true, $path );
         if ( is_link( $path ) || ( file_exists( $path ) && ( ! is_file( $path ) || filesize( $path ) > self::LIMIT ) ) ) return 'unsafe';
         return file_exists( $path ) ? ( @hash_file( 'sha256', $path ) ?: 'unreadable' ) : null;
     }
