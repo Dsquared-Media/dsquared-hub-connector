@@ -480,13 +480,13 @@ class DHC_Admin {
                         <form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
                             <input type="hidden" name="action" value="dhc_disable_ai_access">
                             <?php wp_nonce_field( 'dhc_disable_ai_access' ); ?>
-                            <button type="submit" class="dhc-btn dhc-btn-outline" <?php disabled( $ai_access['disabled'] ); ?>>Disable D2 AI Discovery</button>
+                            <button type="submit" class="button button-secondary" <?php disabled( $ai_access['disabled'] ); ?>>Disable D2 AI Discovery</button>
                         </form>
                         <?php if ( $ai_access['disabled'] ) : ?>
                             <form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
                                 <input type="hidden" name="action" value="dhc_resume_ai_access">
                                 <?php wp_nonce_field( 'dhc_resume_ai_access' ); ?>
-                                <button type="submit" class="dhc-btn dhc-btn-outline">Resume retained D2 files</button>
+                                <button type="submit" class="button button-secondary">Resume retained D2 files</button>
                                 <p>Resuming requires both endpoints to remain free. Existing external files are preserved.</p>
                             </form>
                         <?php endif; ?>
