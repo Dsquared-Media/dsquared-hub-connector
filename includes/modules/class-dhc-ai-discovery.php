@@ -1391,6 +1391,12 @@ class DHC_AI_Discovery {
                 if ( empty( $previous['files']['llms.txt'] ) || empty( $previous['files']['llms-full.txt'] ) || empty( $previous['settings'] ) ) return new WP_Error( 'ai_access_previous_missing', 'No prior D2 version is available.', array( 'status' => 409 ) );
                 $files = array( ABSPATH . 'llms.txt' => $previous['files']['llms.txt'], ABSPATH . 'llms-full.txt' => $previous['files']['llms-full.txt'] );
                 $settings = $previous['settings'];
+                // Pin both restored artifacts so dynamic serving and later cron agree
+                // even when the business profile has changed since the snapshot.
+                $settings['mode'] = 'manual';
+                $settings['custom_content'] = $previous['files']['llms.txt'];
+                $settings['full_manual'] = true;
+                $settings['full_custom_content'] = $previous['files']['llms-full.txt'];
             } else {
                 $rendered = $this->render_files();
                 $content = $this->normalize_generated_text( $this->sanitize_manual_content( $content ), true );

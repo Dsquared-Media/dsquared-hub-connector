@@ -11,7 +11,7 @@ test('real PHP ownership, publish, retry, revision, restore and emergency bounda
   try {
     const result = spawnSync('php', [path.join(__dirname,'ai-access.php'),root], { encoding:'utf8' });
     assert.equal(result.status,0,result.stderr+'\n'+result.stdout);
-    assert.equal(result.stdout.split('\n').filter(line=>line.startsWith('PASS ')).length,19);
+    assert.equal(result.stdout.split('\n').filter(line=>line.startsWith('PASS ')).length,26);
   } finally {
     // Only this completed synchronous fixture's generated directory is removed.
     fs.rmSync(root,{recursive:true,force:true});

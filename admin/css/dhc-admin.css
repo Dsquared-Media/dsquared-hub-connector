@@ -1033,3 +1033,7 @@
   .dhc-link-description-wrap, .dhc-link-url-wrap { grid-column: auto; }
   .dhc-editor-actions .dhc-btn { width: 100%; justify-content: center; }
 }
+
+@media (max-width: 900px) {
+    .dhc-ai-access-controls .dhc-btn { min-height: 44px; }
+}

@@ -468,7 +468,7 @@ class DHC_Admin {
             <!-- AI Discovery Tab -->
             <div class="dhc-tab-content" id="tab-ai-discovery">
                 <?php require_once __DIR__ . '/class-dhc-ai-access.php'; $ai_access = DHC_AI_Access::report(); ?>
-                <div class="dhc-card">
+                <div class="dhc-card dhc-ai-access-controls">
                     <div class="dhc-card-header"><h2>AI Access</h2><p class="dhc-card-desc">Manage reviewed content in the Hub. Local status does not prove public output is working.</p></div>
                     <div class="dhc-card-body">
                         <p><?php echo $ai_access['disabled'] ? 'D2 public AI Discovery output is disabled.' : 'D2 public AI Discovery output is enabled.'; ?></p>

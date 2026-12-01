@@ -35,6 +35,15 @@ check( !is_wp_error($initial), 'initial owned generation succeeds' );
 $before = file_get_contents(ABSPATH.'llms.txt');
 check( DHC_AI_Access::inventory()['llms.txt']['provider'] === 'd2', 'owned hash identifies D2' );
 $revision = DHC_AI_Access::revision();
+$original_profile = get_option('dhc_business_profile');
+update_option('dhc_business_profile', array('business_name'=>'Changed fixture profile'), false);
+check( DHC_AI_Access::revision() !== $revision, 'profile changes invalidate review even when public files are unchanged' );
+update_option('dhc_business_profile',$original_profile,false);
+$original_settings = get_option(DHC_AI_Discovery::SETTINGS_OPTION,array());
+update_option(DHC_AI_Discovery::SETTINGS_OPTION,array('mode'=>'manual','custom_content'=>'# Another local draft'),false);
+check( DHC_AI_Access::revision() !== $revision, 'local settings changes invalidate review without a file rewrite' );
+update_option(DHC_AI_Discovery::SETTINGS_OPTION,$original_settings,false);
+$revision = DHC_AI_Access::revision();
 $content = "# Reviewed fixture\n\nOnly explicitly reviewed public facts.\n";
 $request = new Fixture_Request(array('operation_id'=>'fixture-operation-0001','expected_revision'=>$revision,'content'=>$content));
 $accepted = $d->rest_publish_reviewed_llms($request);
@@ -49,6 +58,11 @@ $reused = $d->rest_publish_reviewed_llms(new Fixture_Request(array('operation_id
 check( is_wp_error($reused) && $reused->code==='ai_access_operation_conflict', 'operation ID cannot be reused for other content' );
 $restored = $d->rest_publish_reviewed_llms(new Fixture_Request(array('operation_id'=>'fixture-operation-0003','expected_revision'=>$after,'restore_previous'=>true)));
 check( $restored instanceof WP_REST_Response && file_get_contents(ABSPATH.'llms.txt')===$before, 'previous D2 version restored' );
+update_option('dhc_business_profile',array('business_name'=>'New profile after restore','description'=>'A newer public description.'),false);
+$dynamic = $d->render_files();
+check( $dynamic['llms']===file_get_contents(ABSPATH.'llms.txt') && $dynamic['full']===file_get_contents(ABSPATH.'llms-full.txt'), 'restored dynamic output remains identical after a profile change' );
+check( !is_wp_error($d->regenerate_static_files()) && file_get_contents(ABSPATH.'llms.txt')===$before, 'automatic regeneration preserves restored snapshots' );
+
 file_put_contents(ABSPATH.'llms.txt', "# External provider\n\nDo not replace my public file.\n");
 $changed = DHC_AI_Access::revision();
 check( DHC_AI_Access::inventory()['llms.txt']['provider']==='unknown', 'external edit removes D2 ownership' );
@@ -70,3 +84,9 @@ $state = DHC_AI_Access::state();
 $state['disabled_files']['llms.txt'] = $before;
 update_option(DHC_AI_Access::STATE,$state,false);
 check( DHC_AI_Access::resume()===true && file_get_contents(ABSPATH.'llms.txt')===$before, 'resume restores retained D2 files on free endpoints' );
+
+check( DHC_AI_Access::disable()===true, 'both owned files can be stopped after resume' );
+file_put_contents(ABSPATH.'llms.txt', "# New external provider\n\nIndependent replacement after disable.\n");
+$replacement = file_get_contents(ABSPATH.'llms.txt');
+check( DHC_AI_Access::inventory()['llms.txt']['provider']==='unknown', 'disabled archive cannot claim a new external file' );
+check( DHC_AI_Access::disable()===true && file_get_contents(ABSPATH.'llms.txt')===$replacement, 'repeated disable preserves a new external provider' );

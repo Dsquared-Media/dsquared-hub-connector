@@ -39,7 +39,7 @@ class DHC_AI_Access {
             $hash = self::hash_file( $name );
             $owned = $hash && isset( $state['hashes'][$name] ) && hash_equals( $state['hashes'][$name], $hash );
             if ( ! $owned && $hash && isset( $legacy[$name] ) ) $owned = hash_equals( $legacy[$name], $hash );
-            $disabled_owned = ! self::enabled() && isset( $state['disabled_files'][$name], $state['hashes'][$name] ) && hash_equals( $state['hashes'][$name], hash( 'sha256', $state['disabled_files'][$name] ) );
+            $disabled_owned = $hash === null && ! self::enabled() && isset( $state['disabled_files'][$name], $state['hashes'][$name] ) && hash_equals( $state['hashes'][$name], hash( 'sha256', $state['disabled_files'][$name] ) );
             $owned = $owned || $disabled_owned;
             $items[$name] = array(
                 'provider' => $owned ? 'd2' : ( $hash ? 'unknown' : 'none' ),
@@ -53,7 +53,7 @@ class DHC_AI_Access {
 
     public static function revision() {
         // Ownership and file changes invalidate a reviewed request, including local edits.
-        return hash( 'sha256', wp_json_encode( array( self::state(), self::inventory(), self::elementor_detected() ) ) );
+        return hash( 'sha256', wp_json_encode( array( self::state(), self::inventory(), self::elementor_detected(), get_option( 'dhc_ai_discovery_llms_settings', array() ), get_option( 'dhc_business_profile', array() ), get_option( 'dhc_llms_txt_raw', '' ), get_option( 'home', '' ) ) ) );
     }
 
     public static function report() {
@@ -175,7 +175,7 @@ class DHC_AI_Access {
             $old_profile = get_option( 'dhc_business_profile', array() );
             $old_ai_profile = get_option( 'dhc_ai_business_profile', array() );
             $old_raw = get_option( 'dhc_llms_txt_raw', '' );
-            self::$prior_settings = $old_settings;
+            self::$prior_settings = DHC_AI_Discovery::init()->get_editor_settings();
             try {
                 $result = $callback();
                 $failed = is_wp_error( $result ) || ( is_array( $result ) && isset( $result['files'] ) && is_wp_error( $result['files'] ) );
@@ -219,11 +219,11 @@ class DHC_AI_Access {
             $state['disabled'] = true;
             update_option( self::STATE, $state, false );
             foreach ( self::inventory() as $name => $item ) {
-                if ( 'd2' === $item['provider'] ) {
+                if ( 'd2' === $item['provider'] && $item['file_hash'] !== null && isset( $state['hashes'][$name] ) && hash_equals( $state['hashes'][$name], (string) self::hash_file( $name ) ) ) {
                     $state['disabled_files'][$name] = file_get_contents( ABSPATH . $name );
                     update_option( self::STATE, $state, false );
                 }
-                if ( 'd2' === $item['provider'] && ! @unlink( ABSPATH . $name ) ) return new WP_Error( 'ai_access_disable_partial', 'Dynamic output stopped, but an owned static file could not be removed. Check hosting permissions and purge caches.', array( 'status' => 500 ) );
+                if ( 'd2' === $item['provider'] && $item['file_hash'] !== null && isset( $state['hashes'][$name] ) && hash_equals( $state['hashes'][$name], (string) self::hash_file( $name ) ) && ! @unlink( ABSPATH . $name ) ) return new WP_Error( 'ai_access_disable_partial', 'Dynamic output stopped, but an owned static file could not be removed. Check hosting permissions and purge caches.', array( 'status' => 500 ) );
             }
             return true;
         } );
