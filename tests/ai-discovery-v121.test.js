@@ -91,18 +91,19 @@ test('auto discovery excludes password-protected pages, thank-you slugs and SEO 
     $d = new DHC_AI_Discovery();
     $m = new ReflectionMethod('DHC_AI_Discovery', 'post_is_indexable');
     if (PHP_VERSION_ID < 80100) $m->setAccessible(true);
-    $post = function($id, $slug) { return (object) array('ID' => $id, 'post_status' => 'publish', 'post_type' => 'page', 'post_name' => $slug, 'post_password' => $id === 5 ? 'secret-fixture' : ''); };
+    $post = function($id, $slug) { return (object) array('ID' => $id, 'post_status' => 'publish', 'post_type' => 'page', 'post_name' => $slug, 'post_password' => $id === 5 ? 'secret-fixture' : ($id === 6 ? '0' : '')); };
     echo json_encode(array(
       $m->invoke($d, $post(1, 'thank-you')),
       $m->invoke($d, $post(2, 'contact-thank-you')),
       $m->invoke($d, $post(3, 'services')),
       $m->invoke($d, $post(4, 'services')),
-      $m->invoke($d, $post(5, 'protected-services'))
+      $m->invoke($d, $post(5, 'protected-services')),
+      $m->invoke($d, $post(6, 'zero-password-services'))
     ));
   `;
   const result = spawnSync('php', ['-r', script], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), [false, false, false, true, false]);
+  assert.deepEqual(JSON.parse(result.stdout), [false, false, false, true, false, false]);
 });
 
 test('new Hub REST routes all use the existing authenticated subscription gate and reject invalid keys with 401', () => {

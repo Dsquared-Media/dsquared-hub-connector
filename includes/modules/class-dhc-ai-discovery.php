@@ -517,7 +517,7 @@ class DHC_AI_Discovery {
     /* ─── Link discovery, validation, and rendering ─── */
 
     private function post_is_indexable( $post ) {
-        if ( ! $post || 'publish' !== $post->post_status || ! empty( $post->post_password ) ) return false;
+        if ( ! $post || 'publish' !== $post->post_status || '' !== (string) ( $post->post_password ?? '' ) ) return false;
         $type = get_post_type_object( $post->post_type );
         if ( ! $type || empty( $type->public ) ) return false;
         if ( preg_match( '/(^|[-_])thank[-_]?you($|[-_])/i', (string) $post->post_name ) ) return false;
