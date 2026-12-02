@@ -17,6 +17,7 @@ test('robots output contains only complete user-agent groups and replaces the le
     define('ABSPATH', '/tmp/');
     function add_action() {}
     function add_filter() {}
+    function get_option($name, $default = false) { return $default; }
     require ${JSON.stringify(modulePath)};
     $d = new DHC_AI_Discovery();
     $legacy = "Allow: /existing-public-file.txt\\n\\n# Dsquared Hub Connector — AI Discovery\\nAllow: /llms.txt\\nAllow: /llms-full.txt\\nAllow: /.well-known/ai-plugin.json\\n# START YOAST BLOCK\\nUser-agent: *\\nDisallow: /private/\\n\\nUser-agent: GPTBot\\nDisallow: /private-ai/\\n";
@@ -76,7 +77,7 @@ test('legacy raw content migrates without initializing gated runtime hooks', () 
   assert.equal(value.legacy_exists, false);
 });
 
-test('auto discovery excludes thank-you slugs and common SEO noindex metadata', () => {
+test('auto discovery excludes password-protected pages, thank-you slugs and SEO noindex metadata', () => {
   const script = `
     define('ABSPATH', '/tmp/');
     function add_action() {}
@@ -90,17 +91,19 @@ test('auto discovery excludes thank-you slugs and common SEO noindex metadata', 
     $d = new DHC_AI_Discovery();
     $m = new ReflectionMethod('DHC_AI_Discovery', 'post_is_indexable');
     if (PHP_VERSION_ID < 80100) $m->setAccessible(true);
-    $post = function($id, $slug) { return (object) array('ID' => $id, 'post_status' => 'publish', 'post_type' => 'page', 'post_name' => $slug); };
+    $post = function($id, $slug) { return (object) array('ID' => $id, 'post_status' => 'publish', 'post_type' => 'page', 'post_name' => $slug, 'post_password' => $id === 5 ? 'secret-fixture' : ($id === 6 ? '0' : '')); };
     echo json_encode(array(
       $m->invoke($d, $post(1, 'thank-you')),
       $m->invoke($d, $post(2, 'contact-thank-you')),
       $m->invoke($d, $post(3, 'services')),
-      $m->invoke($d, $post(4, 'services'))
+      $m->invoke($d, $post(4, 'services')),
+      $m->invoke($d, $post(5, 'protected-services')),
+      $m->invoke($d, $post(6, 'zero-password-services'))
     ));
   `;
   const result = spawnSync('php', ['-r', script], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), [false, false, false, true]);
+  assert.deepEqual(JSON.parse(result.stdout), [false, false, false, true, false, false]);
 });
 
 test('new Hub REST routes all use the existing authenticated subscription gate and reject invalid keys with 401', () => {

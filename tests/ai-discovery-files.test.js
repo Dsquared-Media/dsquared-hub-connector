@@ -18,7 +18,8 @@ test('static AI Discovery files use summary for llms.txt and full content for ll
     assert.match(method, /\$rendered\s*=\s*\$this->render_files/);
     assert.match(method, /ABSPATH\s*\.\s*'llms\.txt'\s*=>\s*\$rendered\['llms'\]/);
     assert.match(method, /ABSPATH\s*\.\s*'llms-full\.txt'\s*=>\s*\$rendered\['full'\]/);
-    assert.match(method, /! empty\( \$failed \)/);
+    assert.match(method, /DHC_AI_Access::write_files/);
+    assert.match(method, /is_wp_error\( \$written \)/);
 });
 
 test('early dynamic handler preserves the same summary/full split', () => {

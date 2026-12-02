@@ -52,6 +52,8 @@ class DHC_REST {
         }
         if ( DHC_API_Key::is_module_available( 'ai_discovery' ) ) {
             $routes = array_merge( $routes, array(
+                '/ai-access',
+                '/ai-access/publish',
                 '/ai-discovery',
                 '/ai-discovery/profile',
                 '/ai-discovery/ping',
