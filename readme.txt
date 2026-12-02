@@ -4,7 +4,7 @@ Tags: seo, schema, core web vitals, auto post, ai discovery
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.21.4
+Stable tag: 1.21.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,11 @@ The Form Submission Capture module currently supports Contact Form 7, Gravity Fo
 4. The Activity Log showing recent actions pushed from the Hub.
 
 == Changelog ==
+
+= 1.21.5 =
+* Add revision-guarded AI Access inventory, reviewed LLM publication, ownership-preserving restore, and emergency disable/resume.
+* Exclude private, draft, password-protected and noindex content from generated discovery.
+* Include the controlled updater, upload-filter and destination-bound scanner security repairs.
 
 = 1.21.4 =
 * Preserve upload security filters while installing or updating the connector.

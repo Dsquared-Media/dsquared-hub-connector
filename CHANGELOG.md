@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.5
+
+- Add revision-guarded AI Access inventory, reviewed LLM publication, ownership-preserving restore, and emergency disable/resume.
+- Exclude private, draft, password-protected and noindex content from generated discovery.
+- Include the controlled updater, upload-filter and destination-bound scanner security repairs.
+- Reserve this version for isolated review only; no tag, release, canary or fleet distribution is authorized.
+
 ## 1.21.4
 
 - Preserve WordPress and security-plugin upload/type checks during manual and automated connector updates.
