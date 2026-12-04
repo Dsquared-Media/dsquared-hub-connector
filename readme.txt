@@ -4,7 +4,7 @@ Tags: seo, schema, core web vitals, auto post, ai discovery
 Requires at least: 5.8
 Tested up to: 6.5
 Requires PHP: 7.4
-Stable tag: 1.21.3
+Stable tag: 1.21.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,6 +65,9 @@ The Form Submission Capture module currently supports Contact Form 7, Gravity Fo
 4. The Activity Log showing recent actions pushed from the Hub.
 
 == Changelog ==
+
+= 1.21.4 =
+* Seed crawls from bounded same-origin sitemaps. Add admin-only read-only Connector diagnostics through the optional WordPress Abilities API.
 
 = 1.21.3 =
 * Keep public pages responsive when the Hub is unavailable by refreshing connector entitlement only in controlled background or administrator contexts.

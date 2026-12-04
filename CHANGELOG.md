@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.4
+
+- Seed crawls from bounded same-origin sitemap indexes and robots.txt declarations before HTML link discovery.
+- Expose an admin-only read-only Connector status ability with bounded crawler diagnostics; never expose keys or active crawl state.
+- No automatic plugin installation or production crawl is part of this candidate.
+
 ## 1.21.3
 
 - Remove synchronous Hub entitlement checks from public page rendering so a Hub outage cannot delay client websites.

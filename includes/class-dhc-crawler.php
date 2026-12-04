@@ -408,7 +408,9 @@ class DHC_Crawler {
 
 			if ( is_array( $state ) && ! empty( $state['job_id'] ) ) {
 				$phase = $state['phase'] ?? 'crawling';
-				if ( 'completing' === $phase ) {
+				if ( 'discovering' === $phase ) {
+					$this->discover_sitemap_batch( $state );
+				} elseif ( 'completing' === $phase ) {
 					$this->retry_complete( $api_key, $hub_url, $state );
 				} else {
 					$this->continue_crawl( $api_key, $hub_url, $state );
@@ -520,13 +522,15 @@ class DHC_Crawler {
 		// reducing the sensitivity of the persisted state.
 		$state = array(
 			'plugin_version'    => DHC_VERSION,
-			'phase'             => 'crawling',
+			'phase'             => 'discovering',
 			'job_id'            => sanitize_text_field( $job['id'] ),
 			'claim_token'       => sanitize_text_field( $claim_body['claim_token'] ),
 			'start_url'         => $start_url,
 			'allowed_domain'    => $allowed_domain,
 			'max_pages'         => $max_pages,
 			'url_queue'         => array( $start_url ),
+			'sitemap_queue'     => array( home_url( '/robots.txt' ), home_url( '/sitemap_index.xml' ), home_url( '/sitemap.xml' ), home_url( '/wp-sitemap.xml' ) ),
+			'sitemap_visited'   => array(),
 			'visited'           => array(),
 			'chunk_index'       => 0,
 			'total_uploaded'    => 0,
@@ -542,7 +546,89 @@ class DHC_Crawler {
 			'requested_pages'    => $requested_max_pages,
 			'effective_pages'    => $max_pages,
 		) );
-		$this->continue_crawl( $api_key, $hub_url, $state );
+		// Persist the claim before network discovery. Each discovery tick and
+		// page-fetch tick has its own wall-clock budget.
+		$this->schedule_continuation();
+	}
+
+	/** Seed orphaned pages from same-origin sitemaps before following HTML links. */
+	private function discover_sitemap_batch( array $state ) {
+		$job_id = $state['job_id'];
+		$claim_token = $state['claim_token'];
+		if ( ! $this->crawl_state_is_current( $job_id, $claim_token ) ) { return; }
+		if ( $this->norm_host( $state['allowed_domain'] ?? '' ) !== $this->norm_host( $this->site_host() ) ||
+			 ! $this->is_same_domain( $state['start_url'] ?? '', $this->site_host() ) ) {
+			delete_option( self::STATE_KEY );
+			$this->record_diagnostic( 'state_domain_mismatch', array( 'job_id' => sanitize_text_field( $job_id ) ) );
+			return;
+		}
+		// At the five-minute recovery cadence, discovery must leave enough of
+		// the one-hour claim lease for the first page upload. Never renew that
+		// server lease locally without an accepted chunk.
+		$ticks = (int) ( $state['sitemap_ticks'] ?? 0 ) + 1;
+		$queue = $state['sitemap_queue'] ?? array();
+		$visited = $state['sitemap_visited'] ?? array();
+		$pages = $state['url_queue'];
+		$home = parse_url( home_url( '/' ) );
+		$deadline = microtime( true ) + 8;
+		$processed = 0;
+		while ( $queue && count( $visited ) < 32 && $processed < 2 && microtime( true ) < $deadline ) {
+			$url = array_shift( $queue );
+			if ( in_array( $url, $visited, true ) ) { continue; }
+			$visited[] = $url;
+			$parts = parse_url( $url );
+			// No credentials, foreign host/port, protocol downgrade or automatic redirects.
+			if ( ! is_array( $parts ) || $this->url_has_credentials( $url ) ||
+				 ! $this->is_same_domain( $url, $state['allowed_domain'] ) ||
+				 ( $parts['scheme'] ?? '' ) !== ( $home['scheme'] ?? '' ) ||
+				 ( $parts['port'] ?? null ) !== ( $home['port'] ?? null ) ) { continue; }
+			$processed++;
+			$response = wp_remote_get( $url, array(
+				'timeout' => max( 1, min( 4, $deadline - microtime( true ) ) ),
+				'redirection' => 0, 'limit_response_size' => 2 * 1024 * 1024,
+				'headers' => array( 'Accept' => 'application/xml,text/xml,text/plain' ),
+			) );
+			if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) { continue; }
+			$body = wp_remote_retrieve_body( $response );
+			if ( strlen( $body ) >= 2 * 1024 * 1024 ) { continue; }
+			if ( '/robots.txt' === ( $parts['path'] ?? '' ) ) {
+				preg_match_all( '/^\s*Sitemap:\s*(\S+)/mi', $body, $matches );
+				foreach ( array_slice( $matches[1], 0, 32 ) as $candidate ) { $queue[] = $candidate; }
+				$queue = array_slice( array_values( array_unique( $queue ) ), 0, 64 );
+				continue;
+			}
+			if ( ! preg_match( '/<(?:urlset|sitemapindex)(?:\s|>)/i', $body ) ) { continue; }
+			$is_index = (bool) preg_match( '/<sitemapindex(?:\s|>)/i', $body );
+			preg_match_all( '/<loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*<\/loc>/is', $body, $matches );
+			foreach ( array_slice( $matches[1], 0, self::MAX_QUEUE_SIZE ) as $raw ) {
+				$candidate = html_entity_decode( trim( $raw ), ENT_QUOTES | ENT_XML1, 'UTF-8' );
+				$target = parse_url( $candidate );
+				if ( ! is_array( $target ) || $this->url_has_credentials( $candidate ) ||
+					 ! $this->is_same_domain( $candidate, $state['allowed_domain'] ) ||
+					 ( $target['scheme'] ?? '' ) !== ( $home['scheme'] ?? '' ) ||
+					 ( $target['port'] ?? null ) !== ( $home['port'] ?? null ) ) { continue; }
+				if ( $is_index ) {
+					if ( count( $queue ) < 64 && ! in_array( $candidate, $visited, true ) && ! in_array( $candidate, $queue, true ) ) { $queue[] = $candidate; }
+				} elseif ( $this->is_crawlable_url( $candidate ) && ! in_array( $candidate, $pages, true ) && count( $pages ) < self::MAX_QUEUE_SIZE ) {
+					$pages[] = $candidate;
+				}
+			}
+		}
+		// A cancellation/replacement during a slow response must not resurrect old work.
+		if ( ! $this->crawl_state_is_current( $job_id, $claim_token ) ) { return; }
+		$state['url_queue'] = $pages;
+		$state['sitemap_queue'] = $queue;
+		$state['sitemap_visited'] = $visited;
+		$state['sitemap_ticks'] = $ticks;
+		if ( ! $queue || count( $visited ) >= 32 || $ticks >= 4 ) {
+			$state['phase'] = 'crawling';
+			$state['sitemap_discovery_truncated'] = ! empty( $queue );
+			if ( $state['sitemap_discovery_truncated'] ) {
+				$this->record_diagnostic( 'sitemap_discovery_incomplete' );
+			}
+		}
+		update_option( self::STATE_KEY, $state, false );
+		$this->schedule_continuation();
 	}
 
 	// ── Crawl continuation ───────────────────────────────────────────────────────
