@@ -555,6 +555,17 @@ class DHC_Crawler {
 	private function discover_sitemap_batch( array $state ) {
 		$job_id = $state['job_id'];
 		$claim_token = $state['claim_token'];
+		if ( ! $this->crawl_state_is_current( $job_id, $claim_token ) ) { return; }
+		if ( $this->norm_host( $state['allowed_domain'] ?? '' ) !== $this->norm_host( $this->site_host() ) ||
+			 ! $this->is_same_domain( $state['start_url'] ?? '', $this->site_host() ) ) {
+			delete_option( self::STATE_KEY );
+			$this->record_diagnostic( 'state_domain_mismatch', array( 'job_id' => sanitize_text_field( $job_id ) ) );
+			return;
+		}
+		// At the five-minute recovery cadence, discovery must leave enough of
+		// the one-hour claim lease for the first page upload. Never renew that
+		// server lease locally without an accepted chunk.
+		$ticks = (int) ( $state['sitemap_ticks'] ?? 0 ) + 1;
 		$queue = $state['sitemap_queue'] ?? array();
 		$visited = $state['sitemap_visited'] ?? array();
 		$pages = $state['url_queue'];
@@ -608,7 +619,14 @@ class DHC_Crawler {
 		$state['url_queue'] = $pages;
 		$state['sitemap_queue'] = $queue;
 		$state['sitemap_visited'] = $visited;
-		if ( ! $queue || count( $visited ) >= 32 ) { $state['phase'] = 'crawling'; }
+		$state['sitemap_ticks'] = $ticks;
+		if ( ! $queue || count( $visited ) >= 32 || $ticks >= 4 ) {
+			$state['phase'] = 'crawling';
+			$state['sitemap_discovery_truncated'] = ! empty( $queue );
+			if ( $state['sitemap_discovery_truncated'] ) {
+				$this->record_diagnostic( 'sitemap_discovery_incomplete' );
+			}
+		}
 		update_option( self::STATE_KEY, $state, false );
 		$this->schedule_continuation();
 	}

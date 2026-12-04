@@ -9,8 +9,11 @@ function wp_schedule_single_event(...$args) { return true; }
 function spawn_cron(...$args) {}
 function delete_transient(...$args) {}
 function is_wp_error($value) { return false; }
-function get_option($key,$fallback=null) { return $GLOBALS['state'] ?? $fallback; }
-function update_option($key,$value,...$rest) { $GLOBALS['state']=$value; }
+function get_option($key,$fallback=null) { return $key===DHC_Crawler::STATE_KEY?($GLOBALS['state']??$fallback):$fallback; }
+function delete_option($key) { unset($GLOBALS['state']); }
+function sanitize_text_field($v) { return $v; }
+function sanitize_key($v) { return $v; }
+function update_option($key,$value,...$rest) { if($key===DHC_Crawler::STATE_KEY)$GLOBALS['state']=$value; }
 function wp_remote_retrieve_response_code($response) { return $response['status']; }
 function wp_remote_retrieve_body($response) { return $response['body']; }
 function wp_remote_get($url,$options) {
@@ -21,7 +24,7 @@ function wp_remote_get($url,$options) {
 }
 require $argv[1];
 function check($ok,$message) { if (!$ok) throw new Exception($message); }
-$base=['job_id'=>'job','claim_token'=>'token','allowed_domain'=>'fixture.test','phase'=>'discovering','url_queue'=>['https://fixture.test/'],'sitemap_queue'=>['https://fixture.test/robots.txt','https://fixture.test/sitemap_index.xml','https://fixture.test/sitemap.xml','https://fixture.test/wp-sitemap.xml'],'sitemap_visited'=>[]];
+$base=['job_id'=>'job','claim_token'=>'token','allowed_domain'=>'fixture.test','start_url'=>'https://fixture.test/','phase'=>'discovering','url_queue'=>['https://fixture.test/'],'sitemap_queue'=>['https://fixture.test/robots.txt','https://fixture.test/sitemap_index.xml','https://fixture.test/sitemap.xml','https://fixture.test/wp-sitemap.xml'],'sitemap_visited'=>[]];
 $pages='';for($i=1;$i<=22;$i++)$pages.='<url><loc>https://fixture.test/page-'.$i.'/</loc></url>';
 $pages.='<url><loc>https://foreign.test/private</loc></url><url><loc>https://key@fixture.test/no</loc></url><url><loc>https://fixture.test:99/no</loc></url><url><loc>http://fixture.test/no</loc></url><url><loc>https://fixture.test/file.pdf</loc></url>';
 $GLOBALS['documents']=[
@@ -44,4 +47,13 @@ unset($GLOBALS['cancel']);
 $GLOBALS['state']=$base;$GLOBALS['documents']=['https://fixture.test/sitemap.xml'=>'<urlset>'.str_repeat('x',2*1024*1024).'</urlset>'];
 for($i=0;$i<5 && $GLOBALS['state']['phase']==='discovering';$i++)$method->invoke($crawler,$GLOBALS['state']);
 check($GLOBALS['state']['url_queue']===['https://fixture.test/'],'Oversized or unavailable sitemap fabricated pages');
+// A copied/renamed site's old state cannot fetch even its old same-domain map.
+$GLOBALS['requests']=[];$stale=$base;$stale['allowed_domain']='previous.test';$stale['start_url']='https://previous.test/';$stale['sitemap_queue']=['https://previous.test/sitemap.xml'];$GLOBALS['state']=$stale;
+$method->invoke($crawler,$stale);check(!$GLOBALS['requests'],'Stale site binding fetched another site');check(!isset($GLOBALS['state']),'Stale site state not discarded');
+// Slow recovery cron must reach page fetching well before the one-hour server lease.
+$GLOBALS['requests']=[];$GLOBALS['documents']=[];$GLOBALS['state']=$base;
+$GLOBALS['state']['sitemap_queue']=[];
+for($i=0;$i<32;$i++)$GLOBALS['state']['sitemap_queue'][]='https://fixture.test/map-'.$i.'.xml';
+for($i=0;$i<4;$i++)$method->invoke($crawler,$GLOBALS['state']);
+check($GLOBALS['state']['phase']==='crawling','Discovery consumed the server claim idle lease');check($GLOBALS['state']['sitemap_discovery_truncated']===true,'Discovery cap is not recorded');
 echo "PASS 23-page sitemap, nested indexes, cycles, same-origin bounds, missing/oversized/HTML documents and cancelled claim\n";
