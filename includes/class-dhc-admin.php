@@ -535,6 +535,13 @@ class DHC_Admin {
                             <label for="dhc-biz-extra"><?php esc_html_e( 'Additional Info', 'dsquared-hub-connector' ); ?></label>
                             <textarea id="dhc-biz-extra" class="dhc-input dhc-textarea" rows="3" placeholder="<?php esc_attr_e( 'Certifications, brands carried, years in business, unique selling points, etc.', 'dsquared-hub-connector' ); ?>"><?php echo esc_textarea( $ai_profile['extra_info'] ?? '' ); ?></textarea>
                         </div>
+                        <div class="dhc-field">
+                            <label for="dhc-biz-homepage-schema">
+                                <input type="checkbox" id="dhc-biz-homepage-schema" <?php checked( '0' !== (string) get_option( 'dhc_profile_schema_enabled', '1' ) ); ?>>
+                                <?php esc_html_e( 'Add business schema to the homepage from this profile', 'dsquared-hub-connector' ); ?>
+                            </label>
+                            <p class="dhc-field-hint"><?php esc_html_e( 'Turn this off if the site already publishes its own business schema.', 'dsquared-hub-connector' ); ?></p>
+                        </div>
                     </div>
                 </div>
 
@@ -805,6 +812,9 @@ class DHC_Admin {
         $profile = self::ai_profile_from_request();
         update_option( 'dhc_ai_business_profile', $profile );
         update_option( 'dhc_business_profile', $profile );
+        if ( isset( $_POST['homepage_schema'] ) ) {
+            update_option( 'dhc_profile_schema_enabled', '0' === sanitize_text_field( wp_unslash( $_POST['homepage_schema'] ) ) ? '0' : '1' );
+        }
         $settings = json_decode( wp_unslash( $_POST['settings'] ?? '{}' ), true );
         $ai = DHC_AI_Discovery::init();
         $saved = $ai->save_editor_settings( is_array( $settings ) ? $settings : array(), 'admin' );
