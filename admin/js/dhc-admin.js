@@ -126,6 +126,7 @@
             service_areas_text: $('#dhc-biz-areas').val(),
             hours: $('#dhc-biz-hours').val(),
             extra_info: $('#dhc-biz-extra').val(),
+            homepage_schema: $('#dhc-biz-homepage-schema').is(':checked') ? '1' : '0',
             settings: JSON.stringify(llmsSettings())
         };
     }

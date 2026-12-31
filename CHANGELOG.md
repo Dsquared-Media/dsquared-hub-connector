@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.4
+
+- Add a setting to turn off the Brand Profile homepage business schema for sites that publish their own.
+- Leave empty description and address parts out of that schema instead of printing blank strings.
+
 ## 1.21.3
 
 - Remove synchronous Hub entitlement checks from public page rendering so a Hub outage cannot delay client websites.

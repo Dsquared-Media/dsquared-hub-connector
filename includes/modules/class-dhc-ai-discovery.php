@@ -865,7 +865,8 @@ class DHC_AI_Discovery {
         // This profile describes the primary location. Do not copy its address,
         // hours, or category onto every page (including other locations). An
         // approved Hub homepage schema takes precedence over this legacy block.
-        if ( is_front_page() && ! $this->has_reviewed_home_business_schema() ) {
+        if ( is_front_page() && '0' !== (string) get_option( 'dhc_profile_schema_enabled', '1' )
+            && ! $this->has_reviewed_home_business_schema() ) {
             $schema = $this->build_local_business_schema( $profile );
             echo '<script type="application/ld+json">' . wp_json_encode( $schema, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT ) . '</script>' . "\n";
         }
@@ -891,8 +892,12 @@ class DHC_AI_Discovery {
             '@type'    => $this->schema_type_for_profile( $profile ),
             'name'     => $profile['business_name'] ?? get_bloginfo( 'name' ),
             'url'      => home_url( '/' ),
-            'description' => $profile['description'] ?? get_bloginfo( 'description' ),
         );
+
+        $description = ! empty( $profile['description'] ) ? $profile['description'] : get_bloginfo( 'description' );
+        if ( ! empty( $description ) ) {
+            $schema['description'] = $description;
+        }
 
         if ( ! empty( $profile['phone'] ) ) {
             $schema['telephone'] = $profile['phone'];
@@ -901,14 +906,15 @@ class DHC_AI_Discovery {
             $schema['email'] = $profile['email'];
         }
         if ( ! empty( $profile['address'] ) ) {
-            $schema['address'] = array(
+            // Leave out parts we do not know instead of publishing empty strings.
+            $schema['address'] = array_filter( array(
                 '@type'           => 'PostalAddress',
                 'streetAddress'   => $profile['street'] ?? $profile['address'],
                 'addressLocality' => $profile['city'] ?? '',
                 'addressRegion'   => $profile['state'] ?? '',
                 'postalCode'      => $profile['zip'] ?? '',
                 'addressCountry'  => $profile['country'] ?? 'US',
-            );
+            ) );
         }
         if ( ! empty( $profile['hours'] ) ) {
             $schema['openingHours'] = $profile['hours'];

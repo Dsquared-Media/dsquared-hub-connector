@@ -32,6 +32,7 @@ $options = array(
     // v1.5 Modules
     'dhc_ai_business_profile',
     'dhc_business_profile',
+    'dhc_profile_schema_enabled',
     'dhc_indexnow_key',
     'dhc_ai_discovery_llms_settings',
     'dhc_ai_discovery_last_validation',
